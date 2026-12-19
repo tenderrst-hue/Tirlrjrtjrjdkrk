@@ -50,23 +50,94 @@ jobs:
           unzip -q ReShadeAndroid.zip -d source
           python3 - <<'PY'
           from pathlib import Path
-          root = Path("source/ReShadeAndroid/reshadefx")
-          lexer = root / "effect_lexer.cpp"
+          root = Path("source/ReShadeAndroid")
+          lexer = root / "reshadefx/effect_lexer.cpp"
           s = lexer.read_text()
           s = s.replace("std::from_chars(begin, end, tok.literal_as_float);",
                         "tok.literal_as_float = std::strtof(begin, nullptr);")
           if "#include <cstdlib>" not in s:
               s = "#include <cstdlib>\\n" + s
           lexer.write_text(s)
-          parser = root / "effect_parser_exp.cpp"
+          parser = root / "reshadefx/effect_parser_exp.cpp"
           s = parser.read_text()
           s = s.replace("type.is_matrix() ? 1 : type.rows",
                         "static_cast<uint32_t>(type.is_matrix() ? 1 : type.rows)")
           parser.write_text(s)
           PY
 
+      - name: Add a launchable Android screen
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import xml.etree.ElementTree as ET
+          root = Path("source/ReShadeAndroid")
+          manifest = root / "loader/src/main/AndroidManifest.xml"
+          if not manifest.exists():
+              raise SystemExit(f"Manifest not found: {manifest}")
+          ET.register_namespace("android", "http://schemas.android.com/apk/res/android")
+          A = "{http://schemas.android.com/apk/res/android}"
+          tree = ET.parse(manifest)
+          app = tree.getroot().find("application")
+          if app is None:
+              raise SystemExit("AndroidManifest.xml has no application element")
+          activity_name = "com.reshade.android.LauncherActivity"
+          if not any(x.get(A + "name") == activity_name for x in app.findall("activity")):
+              activity = ET.SubElement(app, "activity", {
+                  A + "name": activity_name,
+                  A + "exported": "true",
+                  A + "label": "ReShade Android"
+              })
+              filt = ET.SubElement(activity, "intent-filter")
+              ET.SubElement(filt, "action", {A + "name": "android.intent.action.MAIN"})
+              ET.SubElement(filt, "category", {A + "name": "android.intent.category.LAUNCHER"})
+          tree.write(manifest, encoding="utf-8", xml_declaration=True)
+          java = root / "loader/src/main/java/com/reshade/android/LauncherActivity.java"
+          java.parent.mkdir(parents=True, exist_ok=True)
+          java.write_text("""package com.reshade.android;
+
+          import android.app.Activity;
+          import android.graphics.Color;
+          import android.os.Bundle;
+          import android.view.Gravity;
+          import android.widget.LinearLayout;
+          import android.widget.TextView;
+
+          public final class LauncherActivity extends Activity {
+              @Override public void onCreate(Bundle state) {
+                  super.onCreate(state);
+                  LinearLayout page = new LinearLayout(this);
+                  page.setOrientation(LinearLayout.VERTICAL);
+                  page.setGravity(Gravity.CENTER_VERTICAL);
+                  page.setPadding(28, 32, 28, 32);
+                  page.setBackgroundColor(Color.rgb(20, 22, 28));
+
+                  TextView title = new TextView(this);
+                  title.setText("ReShade Android");
+                  title.setTextSize(26);
+                  title.setTextColor(Color.WHITE);
+                  page.addView(title);
+
+                  TextView status = new TextView(this);
+                  status.setText("Loader installed\\n\\nThis app is a loader component, not a standalone shader player. ReShade effects are available only after the loader has been integrated into a compatible target game APK.\\n\\nIf you opened this screen, the Android application itself launched successfully.");
+                  status.setTextSize(16);
+                  status.setTextColor(Color.LTGRAY);
+                  status.setPadding(0, 20, 0, 0);
+                  page.addView(status);
+                  setContentView(page);
+              }
+          }
+          """)
+          PY
+
       - name: Build debug APK
         run: gradle -p source/ReShadeAndroid :loader:assembleDebug --stacktrace
+
+      - name: Verify APK has a launcher activity
+        run: |
+          APK="source/ReShadeAndroid/loader/build/outputs/apk/debug/loader-debug.apk"
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/$(ls "$ANDROID_HOME/build-tools" | sort -V | tail -n 1)/aapt" dump badging "$APK" | grep -q "launchable-activity"
+          echo "APK exists and contains a launcher activity."
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
@@ -76,8 +147,6 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-# Trigger build workflow
-
       - name: Publish APK to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -85,4 +154,4 @@ jobs:
           gh release create "reshade-build-${{ github.run_number }}" \
             source/ReShadeAndroid/loader/build/outputs/apk/debug/loader-debug.apk \
             --title "ReShade Android APK build ${{ github.run_number }}" \
-            --notes "Automated debug APK build from commit ${{ github.sha }}."
+            --notes "Android launcher-enabled debug build from commit ${{ github.sha }}."
