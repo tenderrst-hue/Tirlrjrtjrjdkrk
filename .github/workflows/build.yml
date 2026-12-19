@@ -48,3 +48,5 @@ jobs:
           path: source/ReShadeAndroid/loader/build/outputs/apk/debug/loader-debug.apk
           if-no-files-found: error
           retention-days: 14
+
+# Trigger build workflow
