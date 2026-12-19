@@ -45,6 +45,22 @@ jobs:
         run: |
           test -f ReShadeAndroid.zip
           unzip -q ReShadeAndroid.zip -d source
+          python3 - <<'PY'
+          from pathlib import Path
+          root = Path("source/ReShadeAndroid/reshadefx")
+          lexer = root / "effect_lexer.cpp"
+          s = lexer.read_text()
+          s = s.replace("std::from_chars(begin, end, tok.literal_as_float);",
+                        "tok.literal_as_float = std::strtof(begin, nullptr);")
+          if "#include <cstdlib>" not in s:
+              s = "#include <cstdlib>\\n" + s
+          lexer.write_text(s)
+          parser = root / "effect_parser_exp.cpp"
+          s = parser.read_text()
+          s = s.replace("type.is_matrix() ? 1 : type.rows",
+                        "static_cast<uint32_t>(type.is_matrix() ? 1 : type.rows)")
+          parser.write_text(s)
+          PY
 
       - name: Build debug APK
         run: gradle -p source/ReShadeAndroid :loader:assembleDebug --stacktrace
