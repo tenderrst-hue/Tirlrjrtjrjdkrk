@@ -27,8 +27,14 @@ jobs:
 
       - name: Install Android NDK and CMake
         run: |
-          sdkmanager "ndk;26.1.10909125" "cmake;3.22.1"
-          yes | sdkmanager --licenses
+          SDKMANAGER="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager 2>/dev/null | head -n 1)"
+          if [ -z "$SDKMANAGER" ]; then
+            echo "sdkmanager not found under $ANDROID_HOME/cmdline-tools"
+            find "$ANDROID_HOME" -maxdepth 5 -type f -name sdkmanager
+            exit 1
+          fi
+          "$SDKMANAGER" --sdk_root="$ANDROID_HOME" "ndk;26.1.10909125" "cmake;3.22.1"
+          yes | "$SDKMANAGER" --sdk_root="$ANDROID_HOME" --licenses
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
